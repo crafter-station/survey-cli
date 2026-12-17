@@ -175,11 +175,19 @@ function responseTimestamp(file: string): string {
   return file.slice(0, -".json".length);
 }
 
-export function discoverSurveyFiles(dir = "./surveys"): string[] {
+export type DiscoveryOptions = {
+  /** Set to false to keep the ./examples fallback notice off stderr. */
+  warnFallback?: boolean;
+};
+
+export function discoverSurveyFiles(
+  dir = "./surveys",
+  options: DiscoveryOptions = {},
+): string[] {
   const fallbackToExamples =
     !existsSync(dir) && dir === "./surveys" && existsSync("./examples");
   const searchDir = fallbackToExamples ? "./examples" : dir;
-  if (fallbackToExamples) {
+  if (fallbackToExamples && options.warnFallback !== false) {
     console.error("Warning: ./surveys not found; falling back to ./examples.");
   }
   if (!existsSync(searchDir)) return [];
@@ -194,8 +202,9 @@ export function discoverSurveyFiles(dir = "./surveys"): string[] {
 export async function loadSurveyById(
   id: string,
   dir = "./surveys",
+  options: DiscoveryOptions = {},
 ): Promise<Survey | null> {
-  for (const file of discoverSurveyFiles(dir)) {
+  for (const file of discoverSurveyFiles(dir, options)) {
     const mod = await import(pathToImport(file));
     const survey = (mod.default ?? mod.survey) as Survey | undefined;
     if (survey?.id === id) return survey;
