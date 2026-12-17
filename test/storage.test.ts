@@ -256,3 +256,98 @@ describe("write paths still create what they need", () => {
     expect(listResponses("deletable")).toEqual([]);
   });
 });
+
+describe("response prefix resolution", () => {
+  function seed(timestamp: string, answers: Record<string, unknown> = {}) {
+    const dir = join(home, "onboarding");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, `${timestamp}.json`);
+    writeFileSync(
+      path,
+      JSON.stringify({ surveyId: "onboarding", timestamp, answers }),
+    );
+    return path;
+  }
+
+  test("readResponse accepts an exact timestamp and a unique prefix", () => {
+    seed("2026-04-30T06-00-00-000Z", { role: "dev" });
+    seed("2026-04-30T06-30-00-000Z", { role: "founder" });
+
+    expect(
+      readResponse("onboarding", "2026-04-30T06-00-00-000Z")?.answers,
+    ).toEqual({ role: "dev" });
+    expect(readResponse("onboarding", "2026-04-30T06-30")?.answers).toEqual({
+      role: "founder",
+    });
+  });
+
+  test("readResponse returns null for a missing prefix and an absent survey", () => {
+    seed("2026-04-30T06-00-00-000Z");
+
+    expect(readResponse("onboarding", "2026-05")).toBeNull();
+    expect(readResponse("never-created", "2026-04")).toBeNull();
+  });
+
+  test("readResponse rejects ambiguous prefixes without modifying either response", () => {
+    const first = seed("2026-04-30T06-00-00-000Z");
+    const second = seed("2026-04-30T06-00-30-000Z");
+    const before = [readFileSync(first, "utf8"), readFileSync(second, "utf8")];
+
+    let thrown: unknown;
+    try {
+      readResponse("onboarding", "2026-04-30T06-00");
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(AmbiguousResponsePrefixError);
+    expect((thrown as AmbiguousResponsePrefixError).matches).toEqual([
+      "2026-04-30T06-00-00-000Z",
+      "2026-04-30T06-00-30-000Z",
+    ]);
+    expect([readFileSync(first, "utf8"), readFileSync(second, "utf8")]).toEqual(
+      before,
+    );
+  });
+
+  test("readResponse ignores mismatched timestamp metadata, matching deleteResponse", () => {
+    const path = seed("2026-04-30T06-00-00-000Z");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        surveyId: "onboarding",
+        timestamp: "1999-01-01T00-00-00-000Z",
+        answers: {},
+      }),
+    );
+
+    expect(readResponse("onboarding", "2026-04-30T06-00")?.timestamp).toBe(
+      "2026-04-30T06-00-00-000Z",
+    );
+    expect(readResponse("onboarding", "1999")).toBeNull();
+  });
+
+  test("resolution does not create a directory for an absent survey", () => {
+    expect(readResponse("never-created", "2026-04")).toBeNull();
+    expect(deleteResponse("never-created", "2026-04")).toBeNull();
+    expect(existsSync(surveyDirPath("never-created"))).toBe(false);
+  });
+
+  test("deleteResponse rejects ambiguous prefixes without deleting either response", () => {
+    const first = seed("2026-04-30T06-00-00-000Z");
+    const second = seed("2026-04-30T06-00-30-000Z");
+    const before = [readFileSync(first, "utf8"), readFileSync(second, "utf8")];
+
+    let thrown: unknown;
+    try {
+      deleteResponse("onboarding", "2026-04-30T06-00");
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(AmbiguousResponsePrefixError);
+    expect([readFileSync(first, "utf8"), readFileSync(second, "utf8")]).toEqual(
+      before,
+    );
+  });
+});
